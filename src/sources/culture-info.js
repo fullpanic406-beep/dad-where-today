@@ -15,6 +15,7 @@ const ymd = s => s.replaceAll('-', '');
 const iso = s => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
 const addDays = (s, n) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const text = v => clean(htmlToText(htmlToText(v ?? ''))); // &amp;lt; 처럼 두 번 감싼 글자가 있어 두 번 푼다
+const unamp = u => { let s = u; while (s.includes('&amp;')) s = s.replaceAll('&amp;', '&'); return s; }; // 주소 속 &amp;amp; 를 & 로(링크가 깨지던 문제)
 const https = u => (u ?? '').replace(/^http:\/\/(www\.)?culture\.go\.kr/, 'https://www.culture.go.kr');
 
 function itemsOf(xml) {
@@ -61,7 +62,7 @@ export function normalize(x, d = {}) {
       start_date: start, end_date: end < start ? start : end, time: '',
       is_free: fee ? (/무료/.test(fee) && !/[1-9][\d,]*\s*원/.test(fee) ? 1 : /[1-9][\d,]*\s*원/.test(fee) ? 0 : null) : null,
       fee: fee.slice(0, 100), target: '', family: kidOf(v) ? 1 : 0,
-      link: /^https?:\/\//.test(clean(v.url)) ? clean(v.url) : '', image: https(clean(v.imgUrl || v.thumbnail)),
+      link: /^https?:\/\//.test(clean(v.url)) ? unamp(clean(v.url)) : '', image: https(clean(v.imgUrl || v.thumbnail)),
       lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null,
     },
     desc: [program && program.slice(0, 300), text(v.phone) && `문의: ${text(v.phone)}`].filter(Boolean).join('\n').slice(0, 400),
