@@ -8,11 +8,11 @@
 //     "desc": "프로그램: …\n· 항목: 설명",               // (선택) 상세 설명을 통째로 바꾼다('이런 걸 해요' 카드에 나온다)
 //     "note": "구청 공지·기사 ○○ 확인(2026-10-16)",       // 상세 화면 아래 안내 문구(무엇을 근거로 했는지)
 //     "sources": ["https://…"] }                         // 근거 주소(화면에는 안 나오고 기록용)
-//   set.title 로 제목 오탈자를 고칠 수 있고, "hide": true 를 주면 그 행사를 목록에서 뺀다(원본 날짜가 틀려 이미 끝난 행사일 때; note 에 근거를 적는다).
+//   set.title 로 제목 오탈자를, set.category 로 분류(festival 등)를 고칠 수 있고, "hide": true 를 주면 그 행사를 목록에서 뺀다(원본 날짜가 틀려 이미 끝난 행사일 때; note 에 근거를 적는다).
 import { existsSync, readFileSync } from 'node:fs';
 
 const norm = s => String(s ?? '').replace(/[\s()\[\]·\-_,.:!~]/g, '').toLowerCase();
-const KEYS = ['time', 'fee', 'is_free', 'link', 'image', 'place', 'target', 'title'];
+const KEYS = ['time', 'fee', 'is_free', 'link', 'image', 'place', 'target', 'title', 'category'];
 
 export function applyEnrich(events, descs, file, log = console.log) {
   if (!existsSync(file)) return { applied: 0, unmatched: [] };
