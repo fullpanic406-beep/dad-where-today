@@ -1,5 +1,5 @@
 // 아빠 오늘 어디가 — 모바일 웹앱 (프레임워크 없이)
-import { clearCache, km, loadMeta, loadWeatherFile, loadGu, queryEvents, queryCalendar, querySummary, loadDesc, queryPlaces, loadHospitals, inSeason, isSeasonal, sameProgramKey } from './data.js?v=20261124b';
+import { clearCache, km, loadMeta, loadWeatherFile, loadGu, queryEvents, queryCalendar, querySummary, queryPicks, loadDesc, queryPlaces, loadHospitals, inSeason, isSeasonal, sameProgramKey } from './data.js?v=20261211a';
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -103,7 +103,9 @@ const S = {
   saved: new Set(store.get('saved', [])),
   cache: new Map(), meta: null, mapData: null, weather: null,
   hosp: new Set(),   // 병원 탭 필터(now·hol·sun·sat·night 중 하나)
-  nearWhen: 'weekend', nearWide: false, nearFamily: false, nearFree: false, nearOpen: new Set(),   // 주변 탭: 기간·범위(한 겹 더)·필터·펼친 구
+  nearWhen: 'weekend', nearWide: false, nearFamily: false, nearFree: false, nearOpen: new Set(),
+  pickWhen: '2w', pickFree: false, pickOpen: new Set(),   // 추천 탭: 기간·무료만·펼친 묶음
+  // ↑ 주변 탭: 기간·범위(한 겹 더)·필터·펼친 구
 };
 // 가까운 순 기준점: 내 위치를 켜지 않았다면 선택한 구의 중심
 const nearPoint = () => S.near ?? (() => { const c = S.mapData?.districts.find(x => x.name === S.gu); return c ? { lat: c.lat, lng: c.lng, label: `${S.gu} 중심` } : null; })();
@@ -468,6 +470,47 @@ async function renderNear() {
         : emptyHtml('조건에 맞는 행사가 없어요', '기간을 바꾸거나 범위를 넓혀 보세요.')}
     </section>
     <p class="foot-note">행사 정보는 서울 25개 구 기준이에요. 내 동네는 위의 지역 버튼(지도 탭)에서 바꿀 수 있어요.</p>`;
+}
+
+/* ---------- 추천: 서울 전체에서 눈에 띄는 행사 ---------- */
+const PICK_WHEN = [['weekend', '이번 주말'], ['2w', '2주 안'], ['month', '한 달 안']];
+function pickRange() {
+  if (S.pickWhen === 'weekend') { const [, b] = weekendOf(TODAY); return [TODAY, b]; }
+  return [TODAY, addDays(TODAY, S.pickWhen === 'month' ? 30 : 13)];
+}
+async function renderPicks() {
+  const [from, to] = pickRange();
+  const all = await queryPicks({ from, to, free: S.pickFree ? 1 : '' });
+  if (S.tab !== 'picks') return;
+  // 한 기관이 한 묶음을 다 차지하지 않게 같은 장소는 2건까지
+  const capPlace = list => { const n = new Map(); return list.filter(e => { const k = e.place || e.id; n.set(k, (n.get(k) ?? 0) + 1); return n.get(k) <= 2; }); };
+  const fest = all.filter(e => e.category === 'festival');
+  const groups = [
+    ['show', '🎭 아이와 볼 공연', '어린이·가족 공연'],
+    ['edu', '🔬 체험·과학·박물관', '박물관·과학관·도서관 체험'],
+    ['exhibit', '🖼️ 아이와 볼 전시', '어린이·가족 전시'],
+  ].map(([cat, title, sub]) => [cat, title, sub, capPlace(all.filter(e => e.category === cat && e.family))]);
+  const CAP = 6;
+  const sec = ([cat, title, sub, list]) => {
+    if (!list.length) return '';
+    const open = S.pickOpen.has(cat), shown = open ? list : list.slice(0, CAP);
+    const more = list.length > CAP ? `<button class="near-more" data-pmore="${cat}">${open ? '접기' : `${list.length - CAP}건 더 보기`}</button>` : '';
+    return `<section class="sec"><div class="sec-head"><div><h2>${title}</h2><p class="sec-sub">${sub} ${list.length}건 · 시작일 순</p></div></div>
+      <div class="list">${shown.map(rowHtml).join('')}</div>${more}</section>`;
+  };
+  const total = fest.length + groups.reduce((s, g) => s + g[3].length, 0);
+  const label = PICK_WHEN.find(x => x[0] === S.pickWhen)[1];
+  view.innerHTML = `
+    ${tabHead('서울 25개 구 전체', `${label} 눈에 띄는 행사 <em>${total}</em>건`, 'i-festival')}
+    <section class="sec">
+      <div class="seg" style="margin-top:0">${PICK_WHEN.map(([k, t]) => `<button class="${S.pickWhen === k ? 'on' : ''}" data-pwhen="${k}">${t}</button>`).join('')}</div>
+      <p class="sec-sub" style="margin:8px 0 10px">${rangeLabel(from, to)} · 구청 강좌·상시 운영은 빼고 골랐어요</p>
+      <div class="chips"><button class="chip ${S.pickFree ? 'on' : ''}" data-pfree>무료만</button></div>
+    </section>
+    ${fest.length ? `<section class="sec"><div class="sec-head"><div><h2>🎪 서울 축제·빛 행사</h2><p class="sec-sub">${label} 열리는 축제 ${fest.length}건</p></div></div>
+      <div class="rail">${fest.map(pcardHtml).join('')}</div></section>` : ''}
+    ${groups.map(sec).join('') || (fest.length ? '' : `<section class="sec">${emptyHtml('조건에 맞는 행사가 없어요', '기간을 늘리거나 무료만을 꺼 보세요.')}</section>`)}
+    <p class="foot-note">서울시 문화행사·관광공사·한눈에보는문화정보·국립 박물관·과학관 공식 사이트에서 모았어요.</p>`;
 }
 
 /* ---------- 캘린더 ---------- */
@@ -944,7 +987,7 @@ async function share(id) {
 }
 
 /* ---------- 헤더·탭·렌더 ---------- */
-const TABS = [['home', 'home', '홈'], ['near', 'radar', '주변'], ['cal', 'calendar', '캘린더'], ['places', 'compass', '가볼 곳'], ['map', 'map', '지도'], ['hosp', 'hospital', '병원'], ['saved', 'heart', '저장']];
+const TABS = [['home', 'home', '홈'], ['picks', 'sparkle', '추천'], ['near', 'radar', '주변'], ['cal', 'calendar', '캘린더'], ['places', 'compass', '가볼 곳'], ['map', 'map', '지도'], ['hosp', 'hospital', '병원'], ['saved', 'heart', '저장']];
 function renderChrome() {
   $('#regionBtn').innerHTML = `${I('pin')}${esc(S.gu)}`;
   $('#searchBtn').innerHTML = I('search');
@@ -961,7 +1004,7 @@ async function render(keepScroll = true) {
   renderChrome();
   if (!keepScroll && S.tab !== 'saved') view.innerHTML = skeleton(S.tab); // 탭·지역을 바꿀 때 빈 화면 대신 뼈대
   try {
-    await ({ home: renderHome, near: renderNear, cal: renderCal, places: renderPlaces, map: renderMap, hosp: renderHosp, saved: renderSaved }[S.tab])();
+    await ({ home: renderHome, picks: renderPicks, near: renderNear, cal: renderCal, places: renderPlaces, map: renderMap, hosp: renderHosp, saved: renderSaved }[S.tab])();
   } catch (err) {
     console.error(err);
     view.innerHTML = `<section class="sec">${emptyHtml('불러오지 못했어요', '서버 연결을 확인하고 다시 시도해 주세요.')}</section>`;
@@ -1025,6 +1068,9 @@ document.addEventListener('click', e => {
   const nw = t.closest('[data-nwhen]'); if (nw) { S.nearWhen = nw.dataset.nwhen; return render(); }
   const nd = t.closest('[data-nwide]'); if (nd) { S.nearWide = nd.dataset.nwide === '1'; return render(); }
   const nf = t.closest('[data-nf]'); if (nf) { S[nf.dataset.nf] = !S[nf.dataset.nf]; return render(); }
+  const pw = t.closest('[data-pwhen]'); if (pw) { S.pickWhen = pw.dataset.pwhen; return render(); }
+  if (t.closest('[data-pfree]')) { S.pickFree = !S.pickFree; return render(); }
+  const pm = t.closest('[data-pmore]'); if (pm) { const c = pm.dataset.pmore; S.pickOpen.has(c) ? S.pickOpen.delete(c) : S.pickOpen.add(c); return render(); }
   const nm = t.closest('[data-nmore]'); if (nm) { const g = nm.dataset.nmore; S.nearOpen.has(g) ? S.nearOpen.delete(g) : S.nearOpen.add(g); return render(); }
   const card = t.closest('[data-id]'); if (card) return openDetail(card.dataset.id);
 
@@ -1167,7 +1213,7 @@ new MutationObserver(syncBars).observe($('#app'), { subtree: true, attributes: t
   const [meta, map] = await Promise.all([api('/api/meta').catch(() => null), fetch('seoul-map.json').then(r => r.json()).catch(() => null)]);
   S.meta = meta; S.mapData = map;
   const qs = new URLSearchParams(location.search);
-  if (['home', 'near', 'cal', 'places', 'map', 'hosp', 'saved'].includes(qs.get('tab'))) S.tab = qs.get('tab');
+  if (['home', 'picks', 'near', 'cal', 'places', 'map', 'hosp', 'saved'].includes(qs.get('tab'))) S.tab = qs.get('tab');
   if (qs.get('kind') in KIND) S.placeKind = qs.get('kind');
   if (['서울', '경기'].includes(qs.get('region'))) S.placeRegion = qs.get('region');
   await render(false);

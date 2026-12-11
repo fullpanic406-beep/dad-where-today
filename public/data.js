@@ -1,6 +1,6 @@
 // 구별 JSON(public/data) 로더와 필터·집계. 서버 없이 브라우저에서 처리한다.
 // 상대 경로만 쓴다 (GitHub Pages 의 /저장소이름/ 아래에서도 동작하도록).
-import { staleReason, kstNow } from './fresh.js?v=20261124b';
+import { staleReason, kstNow } from './fresh.js?v=20261211a';
 
 const memo = new Map();
 export const clearCache = () => memo.clear(); // 당겨서 새로고침: 받아 둔 데이터를 비워 다음 요청 때 새로 받는다
@@ -79,6 +79,19 @@ export async function queryEvents(p) {
     || a.start_date.localeCompare(b.start_date) || a.title.localeCompare(b.title, 'ko'));
   const list = groupSameProgram(all); // 대상·회차만 다른 같은 수업은 하나로
   return { events: list.slice(0, 200), total: list.length };
+}
+
+// 추천 탭: 서울 25개 구 전체에서 눈에 띄는 행사만. 구청 강좌·예약(yeyak), 120일 넘는 상시 행사, 키즈카페는 뺀다.
+// 오전/오후·날짜만 다른 같은 프로그램은 하나로 묶는다(국립어린이청소년도서관처럼 매일 올라오는 회차가 목록을 덮지 않게).
+export async function queryPicks(p) {
+  const all = (await loadAll()).filter(e => e.source !== 'yeyak' && e.category !== 'kidscafe' && span(e) <= 120 && matches(e, { from: p.from, to: p.to, free: p.free }));
+  all.sort((a, b) => a.start_date.localeCompare(b.start_date) || span(a) - span(b) || a.title.localeCompare(b.title, 'ko'));
+  const first = new Map();
+  for (const e of all) {
+    const k = sameProgramKey({ ...e, title: e.title.replace(/[(\[]?\s*(오전|오후)\s*[)\]]?/g, '') }), f = first.get(k);
+    if (f) f.n++; else first.set(k, { e, n: 1 });
+  }
+  return [...first.values()].map(({ e, n }) => (n > 1 ? { ...e, group_n: n } : e));
 }
 
 // 월간 캘린더: 날짜별 행사 수 (n 전체, s 7일 이하 단기 행사, f 아이와)
